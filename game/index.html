@@ -1,1 +1,705 @@
-<!-- placeholder -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Cartographer's Ledger — triangulate the Meridian Gate</title>
+<style>
+  :root{
+    --ink:#e8ddc3; --ink-dim:#a99e80; --brass:#c9a227; --brass-hi:#f0cd6a;
+    --chart:#131c33; --chart-deep:#0c1220; --panel:#1b2440; --panel-edge:#3a4a75;
+    --good:#8fd18b; --bad:#e88a7a; --paper:#efe6cf;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{
+    background:var(--chart-deep); color:var(--ink);
+    font-family:Georgia,'Times New Roman',serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  header{
+    padding:8px 16px 6px; display:flex; align-items:baseline; gap:18px;
+    border-bottom:1px solid var(--panel-edge);
+    background:linear-gradient(180deg,#182238,#10182c);
+  }
+  header h1{ font-size:21px; letter-spacing:3px; font-weight:normal; color:var(--paper); }
+  header h1 .amp{ color:var(--brass); }
+  header .sub{ font-style:italic; color:var(--ink-dim); font-size:13px; }
+  header .seed{ margin-left:auto; font-size:12px; color:var(--ink-dim); font-style:italic; }
+  #layout{ flex:1; display:flex; min-height:0; }
+  #chartwrap{ flex:1; position:relative; min-width:0; }
+  canvas#chart{ position:absolute; inset:0; width:100%; height:100%; display:block; cursor:pointer; }
+  aside{
+    width:348px; flex:none; display:flex; flex-direction:column; min-height:0;
+    border-left:1px solid var(--panel-edge); background:var(--panel);
+  }
+  .gauge{ display:flex; gap:6px; padding:10px 12px 4px; flex-wrap:wrap; }
+  .gauge .g{
+    flex:1 1 30%; border:1px solid var(--panel-edge); padding:4px 8px 5px;
+    background:#141d36; border-radius:3px;
+  }
+  .gauge .g b{ display:block; font-size:16px; color:var(--paper); font-weight:normal; }
+  .gauge .g span{ font-size:10px; letter-spacing:1.5px; color:var(--ink-dim); text-transform:uppercase; }
+  .gauge .g.warn b{ color:var(--bad); }
+  #sysinfo{ padding:8px 12px; border-top:1px dotted var(--panel-edge); margin-top:6px; }
+  #sysinfo h2{ font-size:16px; font-weight:normal; color:var(--brass-hi); }
+  #sysinfo .cls{ font-style:italic; color:var(--ink-dim); font-size:12.5px; margin:1px 0 5px; }
+  #sysinfo p{ font-size:13px; line-height:1.45; }
+  .planet{ display:flex; justify-content:space-between; font-size:12.5px; padding:2px 0; border-bottom:1px dotted #2c3a5f; }
+  .planet .what{ color:var(--ink-dim); font-style:italic; }
+  #actions{ padding:8px 12px; display:flex; flex-wrap:wrap; gap:6px; }
+  button{
+    font-family:inherit; font-size:13px; color:var(--ink); background:#232f52;
+    border:1px solid var(--brass); border-radius:3px; padding:6px 10px; cursor:pointer;
+  }
+  button:hover:not(:disabled){ background:#2e3e68; color:#fff; }
+  button:disabled{ opacity:.38; cursor:default; }
+  button.primary{ background:#4d3d10; color:var(--brass-hi); }
+  #loghead{
+    padding:6px 12px 2px; font-size:11px; letter-spacing:2px; color:var(--brass);
+    text-transform:uppercase; border-top:1px solid var(--panel-edge);
+  }
+  #log{ flex:1; overflow-y:auto; padding:4px 12px 12px; font-size:12.8px; line-height:1.5; }
+  #log .e{ margin-bottom:8px; }
+  #log .e .sol{ color:var(--brass); font-size:11px; letter-spacing:1px; }
+  #log .e.find{ color:var(--paper); }
+  #log .e.ill{ color:var(--bad); }
+  .overlay{
+    position:fixed; inset:0; background:rgba(6,9,17,.82);
+    display:flex; align-items:center; justify-content:center; z-index:5;
+  }
+  .card{
+    width:620px; max-width:92vw; max-height:88vh; overflow-y:auto; background:var(--paper); color:#26304a;
+    border:2px solid var(--brass); border-radius:4px; padding:26px 32px;
+    box-shadow:0 12px 50px rgba(0,0,0,.6);
+  }
+  .card h1{ font-size:27px; letter-spacing:2px; font-weight:normal; text-align:center; color:#1d2947; }
+  .card h2{ font-size:19px; font-weight:normal; text-align:center; color:#1d2947; margin-bottom:6px; }
+  .card .rule{ border:none; border-top:1px solid #b3a67f; margin:12px auto; width:62%; }
+  .card p{ font-size:14.5px; line-height:1.55; margin:8px 0; }
+  .card p.center{ text-align:center; }
+  .card .small{ font-size:12.5px; font-style:italic; color:#5b657f; }
+  .card .choices{ display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+  .card button{ background:#26355c; color:var(--paper); border-color:#26355c; font-size:14px; padding:9px 12px; }
+  .card button:hover:not(:disabled){ background:#35497a; }
+  .card .score{ font-size:16px; text-align:center; line-height:1.9; }
+  .card .score b{ color:#7a5c00; }
+  .hidden{ display:none !important; }
+  #hint{
+    position:absolute; left:10px; bottom:8px; font-size:12px; font-style:italic;
+    color:var(--ink-dim); background:rgba(12,18,32,.75); padding:3px 8px; border-radius:3px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>THE CARTOGRAPHER'S <span class="amp">✦</span> LEDGER</h1>
+  <div class="sub">a cartographer's voyage — chart the Unwritten Reach, triangulate the Meridian Gate</div>
+  <div class="seed" id="seedlabel"></div>
+</header>
+<div id="layout">
+  <div id="chartwrap">
+    <canvas id="chart"></canvas>
+    <div id="hint">Click a system inside the brass ring to lay a course. S survey · H harvest · Enter jump</div>
+  </div>
+  <aside>
+    <div class="gauge" id="gauges"></div>
+    <div id="sysinfo"></div>
+    <div id="actions"></div>
+    <div id="loghead">Captain's Log</div>
+    <div id="log"></div>
+  </aside>
+</div>
+
+<div class="overlay" id="titlecard">
+  <div class="card">
+    <h1>THE CARTOGRAPHER'S LEDGER</h1>
+    <hr class="rule">
+    <p class="center"><i>Being the chart-book of the survey brig</i> <b>Astrolabe</b><i>, kept by her
+    charting officer, in the year the Reach was first sounded.</i></p>
+    <p>The Unwritten Reach is an uncharted cluster of forty-some systems. Somewhere on its far rim stands the
+    <b>Meridian Gate</b> — a ring of old brass that opens on roads no living captain has sailed.
+    The Admiralty wants it found, and the finding proved: bring back a chart of at least
+    <b>fourteen systems</b>, or the three <b>brass relics</b> that triangulate the Gate, and the road is yours.</p>
+    <p>Your brig carries <b>100 fuel</b>, <b>20 hull</b> and a captain's patience of no particular limit —
+    but every jump drinks fuel by distance, and the dark keeps what it catches. Survey systems to fill
+    the ledger: skim fuel crystals, raise data caches, and write down whatever the Reach whispers.
+    Each brass relic is a bearing-stone: surveyed, it reports its true distance to the Gate, and the chart
+    draws that distance as a ring. Two rings cross in at most two places. Three, and the Gate has nowhere left to hide.</p>
+    <p class="small">Mouse: click a system in range to jump. Keys: ↑↓ choose a port of call, Enter jump,
+    S survey, H harvest, L sell the chart at Ledger Station. Everything on this chart is drawn from one
+    seed — the same seed always hides the same Reach.</p>
+    <div class="choices">
+      <button id="btn-start">Open the chart-book</button>
+      <button id="btn-resume" class="hidden">Resume the voyage in progress</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="eventcard">
+  <div class="card">
+    <h2 id="ev-title"></h2>
+    <hr class="rule">
+    <p id="ev-body"></p>
+    <div class="choices" id="ev-choices"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="endcard">
+  <div class="card">
+    <h2 id="end-title"></h2>
+    <hr class="rule">
+    <p id="end-body"></p>
+    <p class="score" id="end-score"></p>
+    <div class="choices">
+      <button id="btn-again">Sail a new Reach</button>
+    </div>
+    <p class="small center">The ledger closes. Another seed, another dark.</p>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================== the seed ============================== */
+const params = new URLSearchParams(location.search);
+function xmur3(str){ let h = 1779033703 ^ str.length; for (let i = 0; i < str.length; i++){ h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); } return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (h ^= h >>> 16) >>> 0; }; }
+function mulberry32(a){ return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const seedStr = params.get('seed') || ('veil-' + Math.floor(Math.random() * 90000 + 10000));
+const rng = mulberry32(xmur3(seedStr)());
+const ri = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+const rf = (lo, hi) => lo + rng() * (hi - lo);
+const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+
+/* ============================== the Reach ============================== */
+const NAME_A = ['Aurel','Bel','Cinder','Dun','Eska','Fen','Gal','Hallow','Iver','Juno','Kel','Lira','Mor','Ness','Ond','Pel','Quel','Rune','Sable','Tor','Umb','Vel','Wyn','Yar','Zel'];
+const NAME_B = ['amar','beck','crest','darrow','eath','fell','glen','hollow','ith','karn','lume','mere','nock','orne','pine','quill','rath','shaw','tarn','wick','yond'];
+const STARCLASS = [
+  { name: 'a pale amber sun', hue: '#e8c37a' }, { name: 'a white needle of a star', hue: '#eef2ff' },
+  { name: 'a sullen red ember', hue: '#e08a6a' }, { name: 'twin suns, one gold one ghost', hue: '#f0d9a0' },
+  { name: 'a blue giant, loud with light', hue: '#9db9f0' }, { name: 'an old orange hearth of a sun', hue: '#eda95e' },
+];
+const PTYPE = ['a green-gold garden world','a rust desert world','an ocean world, all weather','a cracked ice world','a gas giant with ring shadows','a barren rock, honestly come by','a jungle world, loud at night','a tidally-locked world, half ember half ice'];
+const SYS_COUNT = 42, WORLD_W = 1000, WORLD_H = 760, RANGE = 215;
+
+const systems = [];
+{
+  const usedNames = new Set();
+  let guard = 0;
+  while (systems.length < SYS_COUNT && guard++ < 4000){
+    const x = rf(60, WORLD_W - 60), y = rf(60, WORLD_H - 60);
+    if (systems.some(s => (s.x - x) ** 2 + (s.y - y) ** 2 < 92 ** 2)) continue;
+    let nm = pick(NAME_A) + pick(NAME_B);
+    if (usedNames.has(nm)) nm += ' ' + pick(['Prime','Minor','Major','the Lesser','the Elder']);
+    usedNames.add(nm);
+    systems.push({ id: systems.length, name: nm, x, y, star: pick(STARCLASS),
+      planets: [], visited: false, surveyed: false, isGate: false, isHome: false });
+  }
+  // Home: the system nearest the lower-left anchorage. Gate: the far-rim system farthest from home.
+  let home = systems[0];
+  for (const s of systems) if (s.x + (WORLD_H - s.y) < home.x + (WORLD_H - home.y)) home = s;
+  home.isHome = true; home.name = 'Ledger Station'; home.visited = true; home.surveyed = true;
+  let gate = systems[0], best = -1;
+  for (const s of systems){ const d = (s.x - home.x) ** 2 + (s.y - home.y) ** 2; if (d > best){ best = d; gate = s; } }
+  gate.isGate = true;
+  // Planets and their secrets.
+  for (const s of systems){
+    if (s.isHome) continue;
+    const n = ri(1, 4);
+    for (let i = 0; i < n; i++){
+      const roll = rng();
+      const kind = roll < 0.26 ? 'fuel' : roll < 0.50 ? 'cache' : roll < 0.68 ? 'anomaly' : 'empty';
+      s.planets.push({ type: pick(PTYPE), kind, amount: kind === 'fuel' ? ri(8, 18) : kind === 'cache' ? ri(15, 45) : 0, taken: false });
+    }
+  }
+  // Exactly three relics exist in the Reach, one in each of the three systems nearest the Gate:
+  // close enough to triangulate, far enough to earn.
+  const nearGate = systems.filter(s => !s.isGate && !s.isHome && s.planets.length)
+    .sort((a, b) => Math.hypot(a.x - gate.x, a.y - gate.y) - Math.hypot(b.x - gate.x, b.y - gate.y)).slice(0, 3);
+  for (const s of nearGate){ const p = s.planets[0]; p.kind = 'relic'; p.amount = 0; }
+}
+const HOME = systems.find(s => s.isHome), GATE = systems.find(s => s.isGate);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const jumpCost = (a, b) => Math.max(3, Math.ceil(dist(a, b) / 16));
+const leagues = (a, b) => Math.round(dist(a, b) / 16);
+
+/* ============================== sound ============================== */
+let audioCtx = null;
+function tone(freq, dur, type, gain, when){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime + (when || 0);
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain || 0.05, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + dur + 0.05);
+  }catch(e){ /* a silent chart is still a chart */ }
+}
+const sfx = {
+  page:  () => tone(660, 0.07, 'triangle', 0.03),
+  jump:  () => { tone(196, 0.35, 'sine', 0.06); tone(294, 0.3, 'sine', 0.04, 0.08); },
+  find:  () => { tone(523, 0.12, 'sine', 0.05); tone(784, 0.18, 'sine', 0.05, 0.1); },
+  relic: () => { tone(392, 0.2, 'sine', 0.06); tone(523, 0.2, 'sine', 0.06, 0.12); tone(659, 0.34, 'sine', 0.06, 0.24); },
+  ill:   () => tone(147, 0.4, 'sawtooth', 0.035),
+  bell:  () => { tone(880, 0.5, 'sine', 0.05); tone(1318, 0.4, 'sine', 0.02, 0.02); },
+};
+
+/* ============================== the voyage ============================== */
+const state = {
+  at: HOME.id, selected: null, fuel: 100, hull: 20, credits: 0, sols: 0,
+  charted: 0, finds: 0, relics: 0, rings: [], over: false, started: false,
+  gateKnown: false, log: [],
+};
+const $ = (id) => document.getElementById(id);
+const here = () => systems[state.at];
+
+function log(text, cls){
+  state.log.push({ sol: state.sols, text, cls: cls || '' });
+  const el = document.createElement('div');
+  el.className = 'e ' + (cls || '');
+  el.innerHTML = '<span class="sol">SOL ' + state.sols + '</span> — ' + text;
+  const box = $('log'); box.appendChild(el); box.scrollTop = box.scrollHeight;
+}
+function chartedCount(){ return systems.filter(s => s.surveyed).length; }
+function score(){
+  return chartedCount() * 100 + state.finds * 40 + state.relics * 150 + state.credits
+    + Math.max(0, state.fuel) * 2 + state.hull * 5;
+}
+
+const EVENTS = [
+  { title: 'A Derelict in the Dark', when: () => true,
+    body: 'A freighter hangs dead ahead, holds breached, beacon still politely blinking. Her manifest lists machine parts — and something the manifest declines to name.',
+    choices: [
+      { label: 'Board her and take what the dark left', run(){ if (rng() < 0.55){ const c = ri(20, 40); state.credits += c; return 'The unnamed cargo is precursor brasswork. The purser prices it at ' + c + ' credits and asks no questions, which is the correct number of questions.'; } const d = ri(2, 5); state.hull -= d; return 'Something in the hold was still armed. The hull takes ' + d + ' damage before the mate seals the deck and her opinion of derelicts.'; } },
+      { label: 'Tow her beacon home and leave the rest', run(){ state.finds++; return 'You log her position for the salvage guilds. A small kindness, entered in the ledger in a fair hand.'; } },
+    ] },
+  { title: 'The Signal That Answers', when: () => true,
+    body: 'The comm officer reports a signal from the system\'s far side, repeating the Astrolabe\'s own call sign — in the captain\'s voice, saying the captain\'s name, patiently, every eleven seconds.',
+    choices: [
+      { label: 'Answer it', run(){ state.finds++; return 'It stops. The log records the silence under the heading: some charts are warnings. A discovery, of a kind.'; } },
+      { label: 'Burn two fuel and put a planet between you and it', run(){ state.fuel = Math.max(0, state.fuel - 2); return 'Distance improves most conversations. The signal fades astern, still patient.'; } },
+    ] },
+  { title: 'A Trader of the Reach', when: () => state.credits >= 15 || state.fuel < 45,
+    body: 'A lantern-bright sloop hails you: the Marigold, licensed chandler to the unlicensed. "Crystals, charts, and credit, captain. Everyone out here is buying or selling one of the three."',
+    choices: [
+      { label: 'Buy fuel crystals (15 credits → 18 fuel)', run(){ if (state.credits < 15) return 'The Marigold\'s purser regrets that goodwill is not legal tender.'; state.credits -= 15; state.fuel += 18; return 'Crystals change hands. The tanks sigh like a fed animal.'; } },
+      { label: 'Sell a copy of your chart so far (gain 12 credits)', run(){ state.credits += 12; return 'She pays for the chart and sells it onward before you have finished your tea. The Reach approves of circulation.'; } },
+      { label: 'Trade news only, and part civilly', run(){ return 'She tells you the rimward dark has been "ringing like a struck bell" all season. Sailors\' talk. Probably.'; } },
+    ] },
+  { title: 'Solar Weather', when: () => true,
+    body: 'The sun ahead is throwing off weather — a slow bright fist of plasma uncoiling toward your orbit. The mate looks at you. The instruments look at you. Everyone is very interested in your decision.',
+    choices: [
+      { label: 'Ride it out behind the planet\'s shadow', run(){ const d = ri(1, 3); state.hull -= d; return 'The shadow holds, mostly. Paint blisters; the hull takes ' + d + ' damage; the crew takes up singing, which is worse.'; } },
+      { label: 'Burn three fuel on a hard lateral', run(){ state.fuel = Math.max(0, state.fuel - 3); return 'The Astrolabe sidesteps like a startled cat. Not dignified. Entirely effective.'; } },
+    ] },
+  { title: 'The Quiet Garden', when: () => true,
+    body: 'Below, a world of green-gold weather turns in the dark, unwitnessed until now. The xenobotanist is already crying a little, in the professional manner.',
+    choices: [
+      { label: 'Take samples and a full sounding (1 sol)', run(){ state.sols += 1; state.finds++; const c = ri(10, 25); state.credits += c; return 'The Admiralty pays ' + c + ' credits for first soundings of a living world. The xenobotanist names a fern after you. It is a very small fern.'; } },
+      { label: 'Chart it and sail on', run(){ return 'You leave it turning. Some entries in the ledger are just a name, a bearing, and restraint.'; } },
+    ] },
+  { title: 'An Old Navy Cache', when: () => true,
+    body: 'Half-buried in regolith: a naval supply cache from the last survey, sixty years gone. The seals are green. The seals being green is, the mate notes, either excellent or terrible.',
+    choices: [
+      { label: 'Open it', run(){ if (rng() < 0.6){ const f = ri(8, 16); state.fuel += f; return 'Fuel cells, still sweet after sixty years. +' + f + ' fuel, and a note from a long-dead purser: "told them so."'; } const d = ri(1, 3); state.hull -= d; return 'The seals were load-bearing. The hull takes ' + d + ' damage and the mate\'s note in the log is unprintable.'; } },
+      { label: 'Log it for the next ship', run(){ state.finds++; return 'Entered in the ledger as a discovery and a courtesy. The Reach remembers its manners.'; } },
+    ] },
+];
+let eventDeck = [];
+function drawEvent(){
+  if (!eventDeck.length) eventDeck = EVENTS.map((_, i) => i);
+  const i = eventDeck.splice(Math.floor(rng() * eventDeck.length), 1)[0];
+  return EVENTS[i];
+}
+
+function openEvent(ev){
+  $('ev-title').textContent = ev.title;
+  $('ev-body').textContent = ev.body;
+  const box = $('ev-choices'); box.innerHTML = '';
+  for (const ch of ev.choices){
+    const b = document.createElement('button');
+    b.textContent = ch.label;
+    b.onclick = () => {
+      const outcome = ch.run();
+      $('eventcard').classList.add('hidden');
+      log('<i>' + ev.title + '.</i> ' + outcome, outcome.includes('damage') ? 'ill' : '');
+      sfx.page(); refresh(); checkEnd();
+    };
+    box.appendChild(b);
+  }
+  $('eventcard').classList.remove('hidden');
+}
+
+function doJump(dest){
+  if (state.over || dest.id === state.at) return;
+  const cost = jumpCost(here(), dest);
+  if (dist(here(), dest) > RANGE || state.fuel < cost) return;
+  state.fuel -= cost; state.sols += 1; state.at = dest.id; state.selected = null;
+  dest.visited = true;
+  sfx.jump();
+  log('Jumped to <b>' + dest.name + '</b> — ' + dest.star.name + '. Fuel spent: ' + cost + '.');
+  if (dest.isGate && !state.gateKnown){ revealGate('You have found it by dead reckoning and stubbornness'); }
+  refresh(); checkEnd();
+}
+
+function revealGate(how){
+  state.gateKnown = true;
+  log('<b>The Meridian Gate.</b> ' + how + ': the great brass ring turns in the dark of ' + GATE.name + ', patient as a held breath.', 'find');
+  sfx.bell();
+}
+
+function doSurvey(){
+  const s = here();
+  if (state.over || s.surveyed) return;
+  s.surveyed = true; state.charted++;
+  sfx.page();
+  const lines = [];
+  for (const p of s.planets){
+    if (p.kind === 'fuel') lines.push(p.type + ' — <b>fuel crystals</b>, ' + p.amount + ' in the ground, waiting on a harvest.');
+    else if (p.kind === 'cache'){ state.credits += p.amount; lines.push(p.type + ' — a <b>data cache</b>, sold on the spot for ' + p.amount + ' credits.'); }
+    else if (p.kind === 'relic'){
+      state.relics++; const lg = leagues(s, GATE);
+      state.rings.push({ x: s.x, y: s.y, r: dist(s, GATE) });
+      lines.push(p.type + ' — a <b>brass relic</b>, warm to the touch. Its bearing-stone reads: the Gate lies <b>' + lg + ' leagues</b> from here. The ring is drawn on the chart.');
+      sfx.relic();
+    }
+    else if (p.kind === 'anomaly') lines.push(p.type + ' — and something here does not sit still in the instruments.');
+    else lines.push(p.type + ' — honestly empty, and now honestly charted.');
+  }
+  log('<b>' + s.name + '</b> surveyed. ' + lines.join(' '), 'find');
+  if (s.isGate && !state.gateKnown) revealGate('Its survey names it plainly');
+  if (state.relics === 3 && !state.gateKnown) revealGate('Three bearing-stones agree, and triangulation does the rest');
+  const anomaly = s.planets.some(p => p.kind === 'anomaly');
+  refresh();
+  if (anomaly && !state.over){ const ev = drawEvent(); if (ev.when()) openEvent(ev); }
+  checkEnd();
+}
+
+function doHarvest(){
+  const s = here();
+  if (state.over || !s.surveyed) return;
+  let gained = 0;
+  for (const p of s.planets) if (p.kind === 'fuel' && !p.taken){ p.taken = true; gained += p.amount; }
+  if (!gained) return;
+  state.fuel += gained; sfx.find();
+  log('Crystals skimmed at ' + s.name + ': <b>+' + gained + ' fuel</b>. The tanks ride higher.');
+  refresh();
+}
+
+function doSell(){
+  if (state.over || !here().isHome) return;
+  const n = chartedCount();
+  if (n < 14){ log('The Admiralty clerk shakes her head: the commission wants fourteen charted systems, or the Gate itself proved. You have ' + n + '.', 'ill'); refresh(); return; }
+  endVoyage(true, 'The clerk stamps the chart-book in brass and the Admiralty pays out in full. Fourteen systems and more, sounded, named, and brought home in a fair hand — the Reach is unwritten no longer.');
+}
+
+function doOpenGate(){
+  if (state.over || !here().isGate) return;
+  if (!(state.relics >= 3 || chartedCount() >= 14)){
+    log('The Gate turns, indifferent. It wants proof of the voyage: the triangulation of three relics, or a chart of fourteen systems. You have neither — yet.', 'ill');
+    refresh(); return;
+  }
+  endVoyage(true, 'The brass ring takes your chart-book\'s measure and finds it sufficient. The Gate opens on a road of pale light, and the Astrolabe — first of her line — sails it home by a way no captain has ever come. The ledger\'s last line writes itself: <i>here the map ends, because we did.</i>');
+}
+
+function endVoyage(won, text){
+  state.over = true;
+  $('end-title').textContent = won ? 'THE VOYAGE IS PROVED' : 'THE LEDGER CLOSES';
+  $('end-body').innerHTML = text;
+  $('end-score').innerHTML =
+    'Systems charted <b>' + chartedCount() + '</b> · Discoveries <b>' + state.finds + '</b> · Relics <b>' + state.relics + '/3</b><br>' +
+    'Credits <b>' + state.credits + '</b> · Sols <b>' + state.sols + '</b> · Fuel left <b>' + Math.max(0, state.fuel) + '</b> · Hull <b>' + Math.max(0, state.hull) + '</b><br>' +
+    'Final score <b>' + score() + '</b>';
+  $('endcard').classList.remove('hidden');
+  if (won) sfx.bell(); else sfx.ill();
+  refresh();
+}
+
+function checkEnd(){
+  if (state.over) return;
+  if (state.hull <= 0){ endVoyage(false, 'The Astrolabe comes apart in the dark between systems, politely, one rivet at a time. The ledger is recovered years later by a ship that reads it aloud, cover to cover, before filing it under <i>warnings</i>.'); return; }
+  const s = here();
+  const canRefuelHere = s.surveyed && s.planets.some(p => p.kind === 'fuel' && !p.taken);
+  const reachable = systems.some(t => t.id !== s.id && dist(s, t) <= RANGE && jumpCost(s, t) <= state.fuel);
+  if (!reachable && !canRefuelHere){
+    endVoyage(false, 'No course within fuel, and nothing here to burn. The Astrolabe becomes a very well-documented fixture of ' + s.name + '. The ledger\'s final entry is in the mate\'s hand: <i>we regret the arithmetic.</i>');
+  }
+}
+/* ============================== the chart ============================== */
+const cv = $('chart'), ctx = cv.getContext('2d');
+let view = { s: 1, ox: 0, oy: 0, w: 0, h: 0 };
+function fitCanvas(){
+  const r = $('chartwrap').getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.max(300, Math.floor(r.width * dpr));
+  cv.height = Math.max(300, Math.floor(r.height * dpr));
+  view.w = cv.width; view.h = cv.height;
+  view.s = Math.min(cv.width / (WORLD_W + 40), cv.height / (WORLD_H + 40));
+  view.ox = (cv.width - WORLD_W * view.s) / 2;
+  view.oy = (cv.height - WORLD_H * view.s) / 2;
+}
+const PX = (x) => view.ox + x * view.s;
+const PY = (y) => view.oy + y * view.s;
+const nebulae = Array.from({ length: 7 }, () => ({ x: 0, y: 0, r: 0 }));
+{
+  const d = mulberry32(112358);
+  for (const n of nebulae){ n.x = 80 + d() * (WORLD_W - 160); n.y = 80 + d() * (WORLD_H - 160); n.r = 90 + d() * 170; }
+}
+const stars = [];
+{ const d = mulberry32(777); for (let i = 0; i < 260; i++) stars.push({ x: d() * WORLD_W, y: d() * WORLD_H, r: d() * 1.3 + 0.3, a: 0.25 + d() * 0.6 }); }
+
+let frame = 0;
+function draw(){
+  frame++;
+  const { w, h } = view;
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#16223e'); g.addColorStop(1, '#0d1526');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  // nebula wash
+  for (const n of nebulae){
+    const rg = ctx.createRadialGradient(PX(n.x), PY(n.y), 0, PX(n.x), PY(n.y), n.r * view.s);
+    rg.addColorStop(0, 'rgba(88,80,140,0.20)'); rg.addColorStop(1, 'rgba(88,80,140,0)');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(PX(n.x), PY(n.y), n.r * view.s, 0, 7); ctx.fill();
+  }
+  // graticule
+  ctx.strokeStyle = 'rgba(160,150,110,0.13)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let gx = 0; gx <= WORLD_W; gx += 100){ ctx.moveTo(PX(gx), PY(0)); ctx.lineTo(PX(gx), PY(WORLD_H)); }
+  for (let gy = 0; gy <= WORLD_H; gy += 100){ ctx.moveTo(PX(0), PY(gy)); ctx.lineTo(PX(WORLD_W), PY(gy)); }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(201,162,39,0.5)'; ctx.strokeRect(PX(0), PY(0), WORLD_W * view.s, WORLD_H * view.s);
+  // starfield
+  for (const st of stars){ ctx.fillStyle = 'rgba(240,235,210,' + st.a + ')'; ctx.beginPath(); ctx.arc(PX(st.x), PY(st.y), st.r, 0, 7); ctx.fill(); }
+  // triangulation rings from surveyed relics
+  for (const ring of state.rings){
+    ctx.strokeStyle = 'rgba(240,205,106,0.55)'; ctx.lineWidth = 1.4; ctx.setLineDash([7, 6]);
+    ctx.beginPath(); ctx.arc(PX(ring.x), PY(ring.y), ring.r * view.s, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
+  const cur = here();
+  // courses in range
+  for (const s of systems){
+    if (s.id === cur.id) continue;
+    const d = dist(cur, s);
+    if (d > RANGE) continue;
+    const afford = state.fuel >= jumpCost(cur, s);
+    ctx.strokeStyle = state.selected === s.id ? 'rgba(240,205,106,0.95)' : afford ? 'rgba(201,162,39,0.4)' : 'rgba(160,90,80,0.35)';
+    ctx.lineWidth = state.selected === s.id ? 2 : 1;
+    ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.moveTo(PX(cur.x), PY(cur.y)); ctx.lineTo(PX(s.x), PY(s.y)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // range ring
+  ctx.strokeStyle = 'rgba(201,162,39,0.30)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(PX(cur.x), PY(cur.y), RANGE * view.s, 0, 7); ctx.stroke();
+  // systems
+  ctx.textAlign = 'center';
+  for (const s of systems){
+    const x = PX(s.x), y = PY(s.y);
+    const isCur = s.id === cur.id, isSel = state.selected === s.id;
+    if (s.isHome){
+      ctx.strokeStyle = '#f0cd6a'; ctx.lineWidth = 1.6; ctx.strokeRect(x - 6, y - 6, 12, 12);
+    } else if (s.isGate && state.gateKnown){
+      ctx.strokeStyle = '#f0cd6a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 10 + Math.sin(frame / 18) * 1.5, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(x, y, s.surveyed ? 5.5 : 3.6, 0, 7);
+      if (s.surveyed){ ctx.fillStyle = s.star.hue; ctx.fill(); ctx.strokeStyle = 'rgba(240,205,106,0.8)'; ctx.stroke(); }
+      else if (s.visited){ ctx.fillStyle = '#cbbd93'; ctx.fill(); }
+      else { ctx.strokeStyle = 'rgba(220,210,175,0.65)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    }
+    if (isSel){ ctx.strokeStyle = '#fff2c8'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.stroke(); }
+    if (isCur){
+      ctx.strokeStyle = 'rgba(240,205,106,' + (0.65 + 0.3 * Math.sin(frame / 14)) + ')'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#f0cd6a';
+      ctx.beginPath(); ctx.moveTo(x, y - 20); ctx.lineTo(x - 4.5, y - 12); ctx.lineTo(x + 4.5, y - 12); ctx.closePath(); ctx.fill();
+    }
+    if (s.surveyed || s.visited || s.isHome || (s.isGate && state.gateKnown) || isSel){
+      ctx.font = (isCur || isSel ? 'bold ' : '') + Math.max(10, 11.5 * view.s + 4) + 'px Georgia, serif';
+      ctx.fillStyle = isCur ? '#f5e9c8' : 'rgba(232,221,195,0.88)';
+      ctx.fillText(s.isGate && state.gateKnown ? s.name + ' — THE GATE' : s.name, x, y + 22 * view.s + 8);
+    } else {
+      ctx.font = '10px Georgia, serif'; ctx.fillStyle = 'rgba(169,158,128,0.6)';
+      ctx.fillText('· uncharted ·', x, y + 18 * view.s + 6);
+    }
+  }
+  // compass rose, lower-left of the chart paper
+  const cx = PX(46), cy = PY(WORLD_H - 46);
+  ctx.strokeStyle = 'rgba(201,162,39,0.55)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, 20, 0, 7); ctx.stroke();
+  for (let i = 0; i < 4; i++){
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(240,205,106,0.8)'; ctx.font = '11px Georgia, serif'; ctx.fillText('N', cx, cy - 26);
+  requestAnimationFrame(draw);
+}
+
+/* ============================== the panel ============================== */
+function gauge(label, val, warn){
+  return '<div class="g' + (warn ? ' warn' : '') + '"><b>' + val + '</b><span>' + label + '</span></div>';
+}
+function refresh(){
+  $('gauges').innerHTML =
+    gauge('Fuel', state.fuel, state.fuel < 25) + gauge('Hull', state.hull, state.hull <= 6) +
+    gauge('Credits', state.credits) + gauge('Sols', state.sols) +
+    gauge('Charted', chartedCount() + ' / ' + systems.length) + gauge('Relics', state.relics + ' / 3');
+  $('seedlabel').textContent = 'chart seed · ' + seedStr;
+  const s = here();
+  let html = '<h2>' + s.name + '</h2><div class="cls">' + s.star.name + (s.isHome ? ' — the Admiralty\'s own anchorage' : s.isGate && state.gateKnown ? ' — the Meridian Gate turns here' : '') + '</div>';
+  if (!s.surveyed && !s.isHome) html += '<p>Unsurveyed. The instruments hold their peace until you take a sounding.</p>';
+  else if (s.isHome) html += '<p>Ledger Station: clerks, chandlers, and the Admiralty\'s brass stamp. Sell a finished chart here — fourteen systems sounded, or the Gate proved by relic and ring.</p>';
+  else for (const p of s.planets){
+    let what;
+    if (p.kind === 'fuel') what = p.taken ? 'crystals — skimmed' : 'fuel crystals, ' + p.amount + ' to skim';
+    else if (p.kind === 'cache') what = 'data cache — sold, ' + p.amount + ' credits';
+    else if (p.kind === 'relic') what = 'brass relic — bearing read, ring drawn';
+    else if (p.kind === 'anomaly') what = 'an anomaly, entered in the log';
+    else what = 'sounded, and honestly empty';
+    html += '<div class="planet"><span>' + p.type + '</span><span class="what">' + what + '</span></div>';
+  }
+  if (state.selected !== null && state.selected !== state.at){
+    const d = systems[state.selected];
+    html += '<p style="margin-top:6px">Course laid for <b>' + d.name + '</b>: ' + leagues(here(), d) + ' leagues, ' + jumpCost(here(), d) + ' fuel.</p>';
+  }
+  $('sysinfo').innerHTML = html;
+  const box = $('actions'); box.innerHTML = '';
+  const mk = (label, fn, opts) => {
+    const b = document.createElement('button');
+    b.textContent = label; if (opts && opts.primary) b.className = 'primary';
+    if (opts && opts.disabled) b.disabled = true;
+    b.onclick = fn; box.appendChild(b); return b;
+  };
+  if (state.selected !== null && state.selected !== state.at){
+    const d = systems[state.selected];
+    mk('Jump to ' + d.name + ' (' + jumpCost(here(), d) + ' fuel)', () => doJump(d),
+      { primary: true, disabled: dist(here(), d) > RANGE || state.fuel < jumpCost(here(), d) || state.over });
+  }
+  if (!s.surveyed && !state.over) mk('Survey this system (S)', doSurvey);
+  if (s.surveyed && s.planets.some(p => p.kind === 'fuel' && !p.taken) && !state.over) mk('Skim the crystals (H)', doHarvest);
+  if (s.isHome && !state.over) mk('Sell the chart & close the voyage (L)', doSell, { primary: chartedCount() >= 14 });
+  if (s.isGate && !state.over) mk('Open the Meridian Gate', doOpenGate, { primary: true });
+}
+
+/* ============================== hands ============================== */
+cv.addEventListener('click', (e) => {
+  if (state.over || !$('eventcard').classList.contains('hidden')) return;
+  const r = cv.getBoundingClientRect();
+  const wx = ((e.clientX - r.left) * (cv.width / r.width) - view.ox) / view.s;
+  const wy = ((e.clientY - r.top) * (cv.height / r.height) - view.oy) / view.s;
+  let bestS = null, bestD = 26 / view.s;
+  for (const s of systems){ const d = Math.hypot(s.x - wx, s.y - wy); if (d < bestD){ bestD = d; bestS = s; } }
+  if (!bestS) return;
+  if (bestS.id === state.at){ state.selected = null; refresh(); return; }
+  state.selected = bestS.id; sfx.page(); refresh();
+  if (dist(here(), bestS) <= RANGE && state.fuel >= jumpCost(here(), bestS)) { /* one more click jumps */ if (cv._lastSel === bestS.id) doJump(bestS); }
+  cv._lastSel = bestS.id;
+});
+window.addEventListener('keydown', (e) => {
+  if (state.over || !$('titlecard').classList.contains('hidden') || !$('eventcard').classList.contains('hidden')) return;
+  const cur = here();
+  const inRange = systems.filter(s => s.id !== cur.id && dist(cur, s) <= RANGE).sort((a, b) => a.name.localeCompare(b.name));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+    e.preventDefault();
+    if (!inRange.length) return;
+    let i = inRange.findIndex(s => s.id === state.selected);
+    i = e.key === 'ArrowDown' ? Math.min(inRange.length - 1, i + 1) : Math.max(0, i - 1);
+    if (state.selected === null) i = 0;
+    state.selected = inRange[i].id; sfx.page(); refresh();
+  }
+  else if (e.key === 'Enter' && state.selected !== null) doJump(systems[state.selected]);
+  else if (e.key === 's' || e.key === 'S') doSurvey();
+  else if (e.key === 'h' || e.key === 'H') doHarvest();
+  else if (e.key === 'l' || e.key === 'L') doSell();
+});
+window.addEventListener('resize', fitCanvas);
+
+/* ============================== the sailing ============================== */
+function startVoyage(){
+  $('titlecard').classList.add('hidden');
+  state.started = true;
+  log('The Astrolabe casts off from <b>Ledger Station</b> with 100 fuel, 20 hull, and a chart-book of forty-two blank pages.', 'find');
+  log('The commission: chart <b>fourteen systems</b>, or prove the <b>Meridian Gate</b> by its three brass relics — then sell the chart at Ledger Station, or sail the Gate home.');
+  refresh();
+}
+$('btn-start').onclick = () => { sfx.bell(); startVoyage(); };
+$('btn-again').onclick = () => { location.href = location.pathname; };
+{ const r = $('btn-resume'); if (r) r.remove(); }
+
+/* Screenshot states for the hand-in, in the kit's ?shot= convention. Deterministic per seed. */
+function scriptedVoyage(legs){
+  startVoyage();
+  for (let n = 0; n < legs; n++){
+    const cur = here();
+    if (!cur.surveyed && !cur.isHome) doSurvey();
+    if (!$('eventcard').classList.contains('hidden')) $('ev-choices').querySelector('button').click();
+    doHarvest();
+    const opts = systems.filter(s => s.id !== cur.id && !s.visited && dist(cur, s) <= RANGE)
+      .sort((a, b) => dist(cur, a) - dist(cur, b));
+    if (!opts.length) break;
+    doJump(opts[0]);
+    if (state.over) break;
+  }
+  if (!here().surveyed && !here().isHome) doSurvey();
+  if (!$('eventcard').classList.contains('hidden')) $('ev-choices').querySelector('button').click();
+  doHarvest(); refresh();
+}
+const shot = params.get('shot');
+if (shot === 'play') scriptedVoyage(4);
+else if (shot === 'event'){ startVoyage(); openEvent(EVENTS[0]); }
+else if (shot === 'end'){
+  state.fuel = Math.max(state.fuel, 260);
+  startVoyage();
+  let guard = 0;
+  while (!state.over && guard++ < 300){
+    const cur = here();
+    if (!$('eventcard').classList.contains('hidden')){ $('ev-choices').querySelector('button').click(); continue; }
+    if (cur.isGate && (state.relics >= 3 || chartedCount() >= 14)){ if (!cur.surveyed) doSurvey(); doOpenGate(); break; }
+    if (!cur.surveyed && !cur.isHome){ doSurvey(); continue; }
+    doHarvest();
+    const canOpen = state.relics >= 3 || chartedCount() >= 14;
+    const dest = systems.filter(s => s.id !== cur.id && dist(cur, s) <= RANGE && jumpCost(cur, s) <= state.fuel)
+      .sort((a, b) => ((a.surveyed ? 1 : 0) - (b.surveyed ? 1 : 0)) || (dist(a, GATE) - dist(b, GATE)))[0];
+    if (!dest) break;
+    if (canOpen && !dest.isGate && !cur.isGate) { const g = systems.filter(s => s.id !== cur.id && dist(cur, s) <= RANGE).sort((a, b) => dist(a, GATE) - dist(b, GATE))[0]; doJump(g || dest); }
+    else doJump(dest);
+  }
+  refresh();
+}
+
+/* A headless auto-captain for local verification: plays whole voyages through the real rules. */
+window.__ledger = { state, systems, HOME, GATE, doJump, doSurvey, doHarvest, doSell, doOpenGate, score, chartedCount };
+if (params.get('test') === '1'){
+  const out = { seed: seedStr, steps: 0, errors: [] };
+  window.addEventListener('error', (e) => out.errors.push(String(e.message)));
+  try{
+    startVoyage();
+    let guard = 0;
+    while (!state.over && guard++ < 400){
+      out.steps++;
+      const cur = here();
+      if (!$('eventcard').classList.contains('hidden')){ $('ev-choices').querySelector('button').click(); continue; }
+      if (cur.isGate && (state.relics >= 3 || chartedCount() >= 14)){ doOpenGate(); break; }
+      if (!cur.surveyed && !cur.isHome){ doSurvey(); continue; }
+      if (cur.surveyed && cur.planets.some(p => p.kind === 'fuel' && !p.taken)){ doHarvest(); continue; }
+      if (cur.isHome && chartedCount() >= 14){ doSell(); break; }
+      const dest = systems.filter(s => s.id !== cur.id && dist(cur, s) <= RANGE && jumpCost(cur, s) <= state.fuel)
+        .sort((a, b) => ((a.surveyed ? 1 : 0) - (b.surveyed ? 1 : 0)) || (dist(cur, a) - dist(cur, b)))[0];
+      if (!dest) break;
+      doJump(dest);
+    }
+    out.over = state.over; out.charted = chartedCount(); out.relics = state.relics;
+    out.fuel = state.fuel; out.hull = state.hull; out.score = score();
+    out.endShown = !$('endcard').classList.contains('hidden');
+    out.endTitle = $('end-title').textContent;
+  }catch(err){ out.errors.push(String(err && err.stack || err)); }
+  const pre = document.createElement('pre');
+  pre.id = 'testout'; pre.textContent = JSON.stringify(out);
+  document.body.appendChild(pre);
+}
+
+fitCanvas();
+refresh();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
